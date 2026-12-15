@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Console\Commands\SyncTokocryptoBuys;
+use App\Models\Setting;
 use App\Models\Trade;
 use App\Services\CostBasisService;
 use App\Services\MonthlyReportService;
@@ -12,8 +13,8 @@ use Illuminate\Support\Facades\Artisan;
 
 class PortfolioController extends Controller
 {
-    /** Aset bernilai di bawah ini (USDT) disembunyikan dari tabel Portofolio. */
-    protected const BATAS_ASET_KECIL_USDT = 5.0;
+    /** Batas bawaan (USDT) aset kecil yang disembunyikan, selama user belum mengaturnya. */
+    protected const BATAS_ASET_KECIL_BAWAAN = 5.0;
 
     protected $tokocryptoService;
 
@@ -45,9 +46,10 @@ class PortfolioController extends Controller
         // Aset bernilai di bawah batas dan aset tanpa harga pasar tetap dikirim ke
         // tabel, tetapi disembunyikan secara bawaan (tombol "Tampilkan semua"
         // di bawah tabel). Total di atas tetap menghitung semuanya.
-        $semuaAset = collect($holdings['assets'])->map(function ($a) {
+        $batasAsetKecil = $this->batasAsetKecil();
+        $semuaAset = collect($holdings['assets'])->map(function ($a) use ($batasAsetKecil) {
             $a['tersembunyi'] = !($a['can_be_valued'] ?? true)
-                || $a['value_usdt'] < self::BATAS_ASET_KECIL_USDT;
+                || $a['value_usdt'] < $batasAsetKecil;
             return $a;
         });
         [$tanpaHarga, $bisaDinilai] = $semuaAset->partition(
@@ -61,7 +63,7 @@ class PortfolioController extends Controller
             'aset_tanpa_harga' => $tanpaHarga->pluck('asset')->all(),
             'aset_kecil_jumlah' => $asetKecil->count(),
             'aset_kecil_nilai_usdt' => $asetKecil->sum('value_usdt'),
-            'batas_aset_kecil_usdt' => self::BATAS_ASET_KECIL_USDT,
+            'batas_aset_kecil_usdt' => $batasAsetKecil,
             'total_valuation_usdt' => $totalCurrentValuationUsdt,
             'total_valuation_idr' => $totalCurrentValuationUsdt * $usdtIdr,
             'total_cost_usdt' => $totalCostUsdt,
@@ -74,6 +76,35 @@ class PortfolioController extends Controller
             'sinkron_terakhir' => $this->waktuSinkronTerakhir(),
             'boleh_sinkron' => (bool) auth()->user()?->canAccess('trade'),
         ]);
+    }
+
+    /** Kunci setting batas aset kecil; per user supaya tidak mengubah tampilan user lain. */
+    protected function kunciBatasAsetKecil(): string
+    {
+        return 'portfolio_batas_aset_kecil_usdt:' . auth()->id();
+    }
+
+    protected function batasAsetKecil(): float
+    {
+        $nilai = Setting::where('key', $this->kunciBatasAsetKecil())->value('value');
+
+        return is_numeric($nilai) ? (float) $nilai : self::BATAS_ASET_KECIL_BAWAAN;
+    }
+
+    /** Simpan batas nilai aset yang disembunyikan (0 = tidak ada batas). */
+    public function updateBatasAsetKecil(Request $request)
+    {
+        $data = $request->validate(
+            ['batas_aset_kecil' => 'required|numeric|min:0|max:1000000'],
+            ['batas_aset_kecil.*' => 'Batas nilai aset harus berupa angka 0 sampai 1.000.000.']
+        );
+
+        Setting::updateOrCreate(
+            ['key' => $this->kunciBatasAsetKecil()],
+            ['value' => (string) round((float) $data['batas_aset_kecil'], 2)]
+        );
+
+        return redirect()->route('portfolio.index')->with('success', 'Batas nilai aset tersimpan.');
     }
 
     /** Waktu sinkron Tokocrypto terakhir (WIB), null kalau belum pernah. */
@@ -132,13 +163,14 @@ class PortfolioController extends Controller
 
         // Kas & stablecoin tidak di-DCA; aset kecil disembunyikan seperti di
         // Portofolio; aset tanpa harga tidak bisa disimulasikan.
+        $batasAsetKecil = $this->batasAsetKecil();
         $bukanAset = ['USDT', 'USDC', 'BUSD', 'FDUSD', 'TUSD', 'DAI', 'IDR', 'BIDR', 'IDRT'];
 
         $assets = collect($holdings['assets'])
             ->filter(fn($a) => !in_array($a['asset'], $bukanAset, true)
                 && ($a['can_be_valued'] ?? true)
                 && $a['current_price_usdt'] > 0
-                && $a['value_usdt'] >= self::BATAS_ASET_KECIL_USDT)
+                && $a['value_usdt'] >= $batasAsetKecil)
             ->sortByDesc('value_usdt')
             ->map(fn($a) => [
                 'asset' => $a['asset'],

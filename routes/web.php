@@ -88,6 +88,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/derivatives/volume-heatmap', [VolumeHeatmapController::class, 'index'])->name('derivatives.volume-heatmap')->middleware('menu:volume_heatmap');
 
     Route::get('/portfolio', [PortfolioController::class, 'index'])->name('portfolio.index')->middleware('menu:portfolio');
+    Route::post('/portfolio/batas-aset-kecil', [PortfolioController::class, 'updateBatasAsetKecil'])->name('portfolio.batas-aset-kecil')->middleware('menu:portfolio');
     Route::post('/portfolio/sync-tokocrypto', [PortfolioController::class, 'syncTokocrypto'])->name('portfolio.sync-tokocrypto')->middleware('menu:trade');
     Route::get('/pnl',[PortfolioController::class, 'pnl'])->name('portfolio.pnl')->middleware('menu:pnl');
     Route::get('/portfolio/monthly-report', [PortfolioController::class, 'monthlyReport'])->name('portfolio.monthly-report')->middleware('menu:monthly_report');

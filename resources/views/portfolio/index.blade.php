@@ -87,6 +87,7 @@
 </div>
 
 <!-- Detailed Asset Holdings Table -->
+@php $labelBatas = number_format($batas_aset_kecil_usdt, fmod($batas_aset_kecil_usdt, 1) == 0 ? 0 : 2); @endphp
 <div class="glass-card mb-6">
     <div class="card-title" style="flex-wrap: wrap; gap: 0.75rem;">
         <span>Rincian Kepemilikan Aset</span>
@@ -233,7 +234,7 @@
                 @if(count($assets) > 0 && ($aset_tampil_jumlah ?? 0) === 0)
                     <tr class="baris-semua-tersembunyi">
                         <td colspan="14" class="kartu-kosong" style="text-align: center; color: var(--text-muted); padding: 3rem 0;">
-                            Semua aset bernilai di bawah ${{ number_format($batas_aset_kecil_usdt, 0) }} atau tanpa harga pasar, jadi disembunyikan.
+                            Semua aset bernilai di bawah ${{ $labelBatas }} atau tanpa harga pasar, jadi disembunyikan.
                         </td>
                     </tr>
                 @endif
@@ -245,7 +246,7 @@
         <div class="info-tersembunyi" style="margin-top: 0.85rem; font-size: 0.8rem; color: var(--text-muted); display: flex; gap: 0.5rem 0.75rem; align-items: center; flex-wrap: wrap;">
             <span>
                 @if(($aset_kecil_jumlah ?? 0) > 0)
-                    {{ $aset_kecil_jumlah }} aset di bawah ${{ number_format($batas_aset_kecil_usdt, 0) }}
+                    {{ $aset_kecil_jumlah }} aset di bawah ${{ $labelBatas }}
                     (total ${{ number_format($aset_kecil_nilai_usdt, 2) }})
                 @endif
                 @if(!empty($aset_tanpa_harga))
@@ -256,6 +257,19 @@
             <button type="button" id="toggleSemuaAset" class="btn btn-secondary btn-sm">Tampilkan semua ({{ $jumlahTersembunyi }})</button>
         </div>
     @endif
+    <form method="POST" action="{{ route('portfolio.batas-aset-kecil') }}"
+          style="margin: 0.85rem 0 0; font-size: 0.8rem; color: var(--text-muted); display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+        @csrf
+        <label for="batasAsetKecil">Sembunyikan aset di bawah $</label>
+        <input type="number" id="batasAsetKecil" name="batas_aset_kecil" class="form-control" required
+               min="0" max="1000000" step="0.01" inputmode="decimal"
+               value="{{ old('batas_aset_kecil', $batas_aset_kecil_usdt) }}"
+               style="width: 6rem; padding: 0.35rem 0.6rem; font-size: 0.8rem;">
+        <button type="submit" class="btn btn-secondary btn-sm">Simpan</button>
+        @error('batas_aset_kecil')
+            <span class="text-danger">{{ $message }}</span>
+        @enderror
+    </form>
 </div>
 @endsection
 
