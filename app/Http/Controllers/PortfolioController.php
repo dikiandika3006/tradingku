@@ -288,6 +288,7 @@ class PortfolioController extends Controller
                     && abs($adjustedAvgUsdt - $avgBuyPriceUsdt) > $avgBuyPriceUsdt * 0.0001)
                     ? $adjustedAvgUsdt : null,
                 'realized_loss_usdt' => $canBeValued ? ($basis['realized_loss_usdt'] ?? 0.0) : 0.0,
+                'history' => $basis['history'] ?? [],
                 'current_price_usdt' => $currentPrice,
                 'current_price_idr' => $currentPrice * $usdtIdr,
                 'cost_usdt' => $assetCostUsdt,

@@ -124,7 +124,9 @@
                         $pernahJualRugi = !empty($asset['adjusted_avg_usdt']);
                     @endphp
                     {{-- Nilai mentah untuk sorting; kosong = tidak bisa dinilai, selalu ditaruh paling bawah --}}
-                    <tr @class(['aset-tersembunyi' => $asset['tersembunyi'] ?? false, 'row-jual-rugi' => $pernahJualRugi]) data-sort-asset="{{ $asset['asset'] }}"
+                    <tr @class(['aset-tersembunyi' => $asset['tersembunyi'] ?? false, 'row-jual-rugi' => $pernahJualRugi, 'ada-riwayat' => !empty($asset['history'])])
+                        @if(!empty($asset['history'])) data-riwayat="{{ $asset['asset'] }}" title="Klik untuk lihat riwayat transaksi" @endif
+                        data-sort-asset="{{ $asset['asset'] }}"
                         data-sort-saldo="{{ $asset['total'] }}"
                         data-sort-durasi="{{ $asset['first_buy_date'] ? (int) floor((time() - strtotime($asset['first_buy_date'])) / 86400) : '' }}"
                         data-sort-avg="{{ $asset['avg_buy_price_usdt'] }}"
@@ -287,10 +289,60 @@
         @enderror
     </form>
 </div>
+
+{{-- Popup riwayat transaksi per aset (posisi yang sedang terbuka) --}}
+<dialog id="dialogRiwayat" class="dialog-riwayat">
+    <div class="dialog-riwayat-head">
+        <div>
+            <h3 id="riwayatJudul" style="margin: 0;"></h3>
+            <div id="riwayatRingkas" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem;"></div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" data-tutup-riwayat>&times;</button>
+    </div>
+    <div class="table-responsive">
+        <table class="custom-table tabel-riwayat">
+            <thead>
+                <tr>
+                    <th>Tanggal</th>
+                    <th>Tipe</th>
+                    <th class="ka">Jumlah</th>
+                    <th class="ka">Harga</th>
+                    <th class="ka">Nilai ($)</th>
+                    <th class="ka">P/L Jual</th>
+                    <th class="ka">AVG Setelah</th>
+                    <th class="ka">Adj AVG</th>
+                </tr>
+            </thead>
+            <tbody id="riwayatBody"></tbody>
+        </table>
+    </div>
+    <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.75rem;">
+        Hanya transaksi sejak posisi terakhir dibuka. P/L jual dihitung terhadap AVG biasa.
+    </div>
+</dialog>
+<script type="application/json" id="dataRiwayat">@json(collect($assets)->filter(fn($a) => !empty($a['history']))->mapWithKeys(fn($a) => [$a['asset'] => $a['history']]))</script>
 @endsection
 
 @section('scripts')
 <style>
+    /* ---- Riwayat transaksi (klik baris) ---- */
+    #assetTable tr.ada-riwayat { cursor: pointer; }
+    #assetTable tr.ada-riwayat:hover > td { background: rgba(var(--tint-rgb), 0.05); }
+    #assetTable tr.row-jual-rugi.ada-riwayat:hover > td { background: rgba(245, 158, 11, 0.13); }
+    .dialog-riwayat {
+        width: min(960px, 96vw); max-height: 88vh; padding: 1.1rem 1.25rem;
+        border: 1px solid rgba(var(--tint-rgb), 0.12); border-radius: 14px;
+        background: var(--bg-surface-solid, #fff); color: var(--text-main);
+    }
+    .dialog-riwayat::backdrop { background: rgba(0, 0, 0, 0.55); }
+    .dialog-riwayat-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 0.85rem; }
+    .tabel-riwayat { width: 100%; font-size: 0.82rem; }
+    .tabel-riwayat th, .tabel-riwayat td { padding: 0.5rem 0.6rem; white-space: nowrap; }
+    .tabel-riwayat .ka { text-align: right; font-family: monospace; }
+    .tabel-riwayat tr.jual-rugi > td { background: rgba(245, 158, 11, 0.08); }
+    .tipe-tx { font-weight: 700; font-size: 0.72rem; padding: 0.1rem 0.4rem; border-radius: 5px; }
+    .tipe-tx.masuk { color: #16a34a; background: rgba(22, 163, 74, 0.12); }
+    .tipe-tx.keluar { color: #dc2626; background: rgba(220, 38, 38, 0.12); }
     /* Posisi yang pernah dijual rugi (Loss-Adjusted AVG berbeda dari rata-rata biasa) */
     #assetTable tr.row-jual-rugi > td { background: rgba(245, 158, 11, 0.07); }
     #assetTable tr.row-jual-rugi > td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
@@ -357,6 +409,58 @@
     }
 </style>
 <script>
+    // ---- Riwayat transaksi per aset: klik baris tabel ----
+    document.addEventListener("DOMContentLoaded", function() {
+        const dialog = document.getElementById("dialogRiwayat");
+        const dataEl = document.getElementById("dataRiwayat");
+        if (!dialog || !dataEl) return;
+        const data = JSON.parse(dataEl.textContent || "{}");
+        const body = document.getElementById("riwayatBody");
+
+        const usd = v => {
+            const a = Math.abs(v);
+            const d = a >= 1000 ? 2 : (a >= 1 ? 4 : 8);
+            return "$" + a.toLocaleString("en-US", { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d });
+        };
+        const qty = v => v.toLocaleString("en-US", { maximumFractionDigits: 8 });
+        const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+        function buka(asset) {
+            const rows = data[asset] || [];
+            let beli = 0, jual = 0;
+            body.innerHTML = rows.map(r => {
+                const masuk = r.type === "BUY" || r.type === "DEPOSIT";
+                if (r.type === "BUY") beli += r.value_usdt;
+                if (r.type === "SELL") jual += r.value_usdt;
+                const pnl = r.pnl_usdt === null ? "&mdash;"
+                    : `<span class="${r.pnl_usdt >= 0 ? "text-success" : "text-danger"}">${r.pnl_usdt >= 0 ? "+" : "-"}${usd(r.pnl_usdt)}</span>`;
+                const adjBeda = Math.abs(r.adj_avg_after - r.avg_after) > r.avg_after * 0.0001;
+                return `<tr class="${r.pnl_usdt !== null && r.pnl_usdt < 0 ? "jual-rugi" : ""}">
+                    <td>${esc(r.time)}</td>
+                    <td><span class="tipe-tx ${masuk ? "masuk" : "keluar"}">${esc(r.type)}</span></td>
+                    <td class="ka">${qty(r.qty)}</td>
+                    <td class="ka">${usd(r.price_usdt)}</td>
+                    <td class="ka" style="font-weight:600">${usd(r.value_usdt)}</td>
+                    <td class="ka">${pnl}</td>
+                    <td class="ka">${r.amount_after > 0 ? usd(r.avg_after) : "&mdash;"}</td>
+                    <td class="ka" style="${adjBeda ? "color: var(--color-warning, #d97706); font-weight:600" : "color: var(--text-muted)"}">${r.amount_after > 0 ? usd(r.adj_avg_after) : "&mdash;"}</td>
+                </tr>`;
+            }).join("");
+            document.getElementById("riwayatJudul").textContent = "Riwayat " + asset;
+            document.getElementById("riwayatRingkas").textContent =
+                `${rows.length} transaksi · total beli ${usd(beli)}` + (jual > 0 ? ` · total jual ${usd(jual)}` : "");
+            dialog.showModal();
+        }
+
+        document.getElementById("assetTable").addEventListener("click", e => {
+            const tr = e.target.closest("tr[data-riwayat]");
+            if (tr) buka(tr.dataset.riwayat);
+        });
+        dialog.querySelector("[data-tutup-riwayat]").addEventListener("click", () => dialog.close());
+        // Klik di luar kotak (backdrop) menutup popup
+        dialog.addEventListener("click", e => { if (e.target === dialog) dialog.close(); });
+    });
+
     // ---- Mode tampilan tabel: Simple / Full ----
     document.addEventListener("DOMContentLoaded", function() {
         const table = document.getElementById("assetTable");

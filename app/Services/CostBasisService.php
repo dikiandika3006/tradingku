@@ -50,6 +50,9 @@ class CostBasisService
         // Total rugi dari jual rugi pada posisi yang sedang terbuka
         $realizedLoss = 0.0;
 
+        // Riwayat transaksi posisi yang sedang terbuka (direset saat posisi habis)
+        $history = [];
+
         foreach ($trades as $trade) {
             $type = strtoupper(trim($trade->type));
             $qty  = (float)$trade->amount;
@@ -66,6 +69,8 @@ class CostBasisService
                 $amount  += $qty;
                 $cost    += $priceUsdt * $qty;
                 $adjCost += $priceUsdt * $qty;
+
+                $history[] = $this->historyRow($trade, $type, $qty, $priceUsdt, null, $amount, $cost, $adjCost);
             } elseif (in_array($type, self::OUTFLOW, true)) {
                 $before = $amount;
                 $sold   = min($qty, $before);
@@ -77,6 +82,8 @@ class CostBasisService
 
                 $adjAvg = $before > 0 ? $adjCost / $before : 0.0;
                 $proceeds = $sold * $priceUsdt;
+                // Untung/rugi jual terhadap rata-rata biasa
+                $pnl = $type === 'SELL' ? $proceeds - $sold * $avg : null;
                 if ($type === 'SELL' && $proceeds < $sold * $adjAvg) {
                     // Jual rugi: sisa modal = modal sebelum jual - hasil jual
                     $realizedLoss += $sold * $adjAvg - $proceeds;
@@ -86,12 +93,15 @@ class CostBasisService
                     $adjCost = $amount * $adjAvg;
                 }
 
+                $history[] = $this->historyRow($trade, $type, $qty, $priceUsdt, $pnl, $amount, $cost, $adjCost);
+
                 if ($amount <= 0.00000001) {
                     $openedAt = null;
                     $amount   = 0.0;
                     $cost     = 0.0;
                     $adjCost  = 0.0;
                     $realizedLoss = 0.0;
+                    $history  = [];
                 }
             }
         }
@@ -104,6 +114,23 @@ class CostBasisService
             'adjusted_avg_price_usdt' => $amount > 0 ? $adjCost / $amount : 0.0,
             'realized_loss_usdt'      => $realizedLoss,
             'opened_at'      => $openedAt,
+            'history'        => $history,
+        ];
+    }
+
+    /** Satu baris riwayat beserta posisi setelah transaksi itu. */
+    protected function historyRow($trade, string $type, float $qty, float $priceUsdt, ?float $pnl, float $amount, float $cost, float $adjCost): array
+    {
+        return [
+            'time'          => $trade->trade_time ? Carbon::parse($trade->trade_time)->format('d M Y H:i') : '-',
+            'type'          => $type,
+            'qty'           => $qty,
+            'price_usdt'    => $priceUsdt,
+            'value_usdt'    => $qty * $priceUsdt,
+            'pnl_usdt'      => $pnl,
+            'amount_after'  => $amount,
+            'avg_after'     => $amount > 0 ? $cost / $amount : 0.0,
+            'adj_avg_after' => $amount > 0 ? $adjCost / $amount : 0.0,
         ];
     }
 
