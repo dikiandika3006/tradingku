@@ -314,11 +314,17 @@
         Hanya transaksi sejak posisi terakhir dibuka. P/L jual dihitung terhadap AVG biasa.
     </div>
 </dialog>
-<script type="application/json" id="dataRiwayat">@json(collect($assets)->filter(fn($a) => !empty($a['history']))->mapWithKeys(fn($a) => [$a['asset'] => [
-    'harga' => (float) $a['current_price_usdt'],
-    'riwayat' => $a['history'],
-    'rugi' => !empty($a['adjusted_avg_usdt']) ? (float) ($a['realized_loss_usdt'] ?? 0) : null,
-]]))</script>
+@php
+    // Disusun di sini, bukan di dalam @json: Blade salah memotong ekspresi panjang berkoma
+    $dataRiwayat = collect($assets)
+        ->filter(fn($a) => !empty($a['history']))
+        ->mapWithKeys(fn($a) => [$a['asset'] => [
+            'harga' => (float) $a['current_price_usdt'],
+            'riwayat' => $a['history'],
+            'rugi' => !empty($a['adjusted_avg_usdt']) ? (float) ($a['realized_loss_usdt'] ?? 0) : null,
+        ]]);
+@endphp
+<script type="application/json" id="dataRiwayat">@json($dataRiwayat)</script>
 @endsection
 
 @section('scripts')
