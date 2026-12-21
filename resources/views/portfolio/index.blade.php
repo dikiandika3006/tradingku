@@ -138,14 +138,6 @@
                         data-sort-sumber="{{ $asset['source'] }}">
                         <td class="kartu-judul" style="font-weight: 800; font-size: 1.1rem; color: var(--color-secondary);">
                             {{ $asset['asset'] }}
-                            @if($pernahJualRugi)
-                                <div class="badge-jual-rugi" title="Posisi ini pernah dijual rugi. Kerugiannya dipindahkan ke sisa koin sehingga Adj AVG naik.">
-                                    Pernah jual rugi
-                                    @if(($asset['realized_loss_usdt'] ?? 0) > 0)
-                                        &middot; -${{ number_format($asset['realized_loss_usdt'], 2) }}
-                                    @endif
-                                </div>
-                            @endif
                         </td>
                         <td class="kol-full" data-label="Jumlah Saldo" style="font-family: monospace; font-weight: 600;">
                             {{ number_format($asset['total'], 6) }}
@@ -317,6 +309,7 @@
             <tbody id="riwayatBody"></tbody>
         </table>
     </div>
+    <div id="riwayatJualRugi" class="badge-jual-rugi" style="margin-top: 0.75rem; white-space: normal; display: none;"></div>
     <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.75rem;">
         Hanya transaksi sejak posisi terakhir dibuka. P/L jual dihitung terhadap AVG biasa.
     </div>
@@ -324,6 +317,7 @@
 <script type="application/json" id="dataRiwayat">@json(collect($assets)->filter(fn($a) => !empty($a['history']))->mapWithKeys(fn($a) => [$a['asset'] => [
     'harga' => (float) $a['current_price_usdt'],
     'riwayat' => $a['history'],
+    'rugi' => !empty($a['adjusted_avg_usdt']) ? (float) ($a['realized_loss_usdt'] ?? 0) : null,
 ]]))</script>
 @endsection
 
@@ -496,6 +490,12 @@
                 + (kini > 0 ? `<br>Harga kini <b>${usd(kini)}</b>`
                     + (akhir && akhir.amount_after > 0 ? ` · vs AVG ${jarak(akhir.avg_after, kini)}` : "")
                     + (adjBeda ? ` · vs Adj AVG ${jarak(akhir.adj_avg_after, kini)}` : "") : "");
+            // Info "pernah jual rugi" hanya di popup (di tabel cukup warna baris)
+            const elRugi = document.getElementById("riwayatJualRugi");
+            elRugi.style.display = (info.rugi === null || info.rugi === undefined) ? "none" : "inline-block";
+            elRugi.textContent = "Pernah jual rugi"
+                + (info.rugi > 0 ? ` · -$${info.rugi.toFixed(2)}` : "")
+                + " · kerugiannya dipindahkan ke sisa koin, jadi Adj AVG naik";
             dialog.showModal();
         }
 
