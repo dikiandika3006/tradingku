@@ -236,6 +236,15 @@ class CheckPriceAlerts extends Command
                     ? '$' . number_format($avgBuyPriceUsdt, 2) 
                     : '$' . number_format($avgBuyPriceUsdt, 6);
 
+                // Loss-Adjusted AVG: hanya ditampilkan bila posisi pernah dijual rugi
+                $adjAvg = (float)($basis['adjusted_avg_price_usdt'] ?? 0.0);
+                $adjLine = '';
+                if ($adjAvg > 0 && abs($adjAvg - $avgBuyPriceUsdt) > $avgBuyPriceUsdt * 0.0001) {
+                    $adjFmt = '$' . number_format($adjAvg, $adjAvg >= 1.0 ? 2 : 6);
+                    $adjPct = (($currentPriceUsdt - $adjAvg) / $adjAvg) * 100.0;
+                    $adjLine = "• Adj AVG (pernah jual rugi ⚠️): *{$adjFmt}* (" . sprintf('%+.2f%%', $adjPct) . ")\n";
+                }
+
                 $pnlSign = $unrealizedPnlUsdt >= 0 ? '+' : '';
                 $pnlColorEmoji = $unrealizedPnlUsdt >= 0 ? '🟢' : '🔴';
                 
@@ -251,6 +260,7 @@ class CheckPriceAlerts extends Command
                          . "Perubahan: *{$sign}" . number_format($percentChange, 2) . "%*\n\n"
                          . "📊 *Statistik Posisi Anda:*\n"
                          . "• Rata-rata Beli: *{$avgBuyPriceFormatted}*\n"
+                         . $adjLine
                          . "• Saldo Aset: *" . number_format($totalBalance, 4) . " {$asset}*\n"
                          . "• Estimasi Nilai: *Rp " . number_format($valuationIdr, 0, ',', '.') . "* (~$" . number_format($valuationUsdt, 2) . ")\n"
                          . "• PNL Belum Terealisasi: {$pnlColorEmoji} *{$pnlSign}{$pnlPercentFormatted}* ({$pnlSign}{$pnlValueFormatted})\n\n"

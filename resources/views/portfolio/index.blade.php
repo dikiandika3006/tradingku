@@ -119,9 +119,12 @@
             </thead>
             <tbody>
                 @forelse($assets as $asset)
-                    @php $dinilai = $asset['can_be_valued'] ?? true; @endphp
+                    @php
+                        $dinilai = $asset['can_be_valued'] ?? true;
+                        $pernahJualRugi = !empty($asset['adjusted_avg_usdt']);
+                    @endphp
                     {{-- Nilai mentah untuk sorting; kosong = tidak bisa dinilai, selalu ditaruh paling bawah --}}
-                    <tr @class(['aset-tersembunyi' => $asset['tersembunyi'] ?? false]) data-sort-asset="{{ $asset['asset'] }}"
+                    <tr @class(['aset-tersembunyi' => $asset['tersembunyi'] ?? false, 'row-jual-rugi' => $pernahJualRugi]) data-sort-asset="{{ $asset['asset'] }}"
                         data-sort-saldo="{{ $asset['total'] }}"
                         data-sort-durasi="{{ $asset['first_buy_date'] ? (int) floor((time() - strtotime($asset['first_buy_date'])) / 86400) : '' }}"
                         data-sort-avg="{{ $asset['avg_buy_price_usdt'] }}"
@@ -133,6 +136,14 @@
                         data-sort-sumber="{{ $asset['source'] }}">
                         <td class="kartu-judul" style="font-weight: 800; font-size: 1.1rem; color: var(--color-secondary);">
                             {{ $asset['asset'] }}
+                            @if($pernahJualRugi)
+                                <div class="badge-jual-rugi" title="Posisi ini pernah dijual rugi. Kerugiannya dipindahkan ke sisa koin sehingga Adj AVG naik.">
+                                    Pernah jual rugi
+                                    @if(($asset['realized_loss_usdt'] ?? 0) > 0)
+                                        &middot; -${{ number_format($asset['realized_loss_usdt'], 2) }}
+                                    @endif
+                                </div>
+                            @endif
                         </td>
                         <td class="kol-full" data-label="Jumlah Saldo" style="font-family: monospace; font-weight: 600;">
                             {{ number_format($asset['total'], 6) }}
@@ -155,6 +166,11 @@
                             <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.15rem;">
                                 Rp {{ number_format($asset['avg_buy_price_idr'], 0, ',', '.') }}
                             </div>
+                            @if($pernahJualRugi)
+                                <div style="font-size: 0.72rem; color: var(--color-warning, #d97706); margin-top: 0.2rem;" title="Loss-Adjusted AVG: kerugian dari jual rugi dipindahkan ke sisa posisi. Metrik strategi, bukan rata-rata akuntansi.">
+                                    Adj: ${{ number_format($asset['adjusted_avg_usdt'], 4) }}
+                                </div>
+                            @endif
                         </td>
                         <td class="kol-biasa" data-label="Harga Pasar" style="font-family: monospace; font-weight: 500;">
                             ${{ number_format($asset['current_price_usdt'], 4) }}
@@ -275,6 +291,16 @@
 
 @section('scripts')
 <style>
+    /* Posisi yang pernah dijual rugi (Loss-Adjusted AVG berbeda dari rata-rata biasa) */
+    #assetTable tr.row-jual-rugi > td { background: rgba(245, 158, 11, 0.07); }
+    #assetTable tr.row-jual-rugi > td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+    .badge-jual-rugi {
+        display: inline-block; margin-top: 0.3rem; padding: 0.15rem 0.45rem;
+        font-size: 0.68rem; font-weight: 700; letter-spacing: 0.01em;
+        color: #b45309; background: rgba(245, 158, 11, 0.15);
+        border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 999px;
+        white-space: nowrap;
+    }
     .judul-baris { display: flex; align-items: center; gap: 0.5rem 1rem; flex-wrap: wrap; }
     .mode-tabel { display: inline-flex; gap: 0.25rem; }
     .stats-porto .lbl-pendek { display: none; }

@@ -30,7 +30,7 @@ class CostBasisService
     /**
      * Hitung modal sisa posisi sebuah aset.
      *
-     * @return array{amount: float, cost_usdt: float, avg_price_usdt: float, opened_at: \Carbon\Carbon|null}
+     * @return array{amount: float, cost_usdt: float, avg_price_usdt: float, adjusted_cost_usdt: float, adjusted_avg_price_usdt: float, opened_at: \Carbon\Carbon|null}
      */
     public function forAsset(string $asset, array $prices, float $fallbackRate = 16400.0): array
     {
@@ -41,6 +41,14 @@ class CostBasisService
         $amount   = 0.0;
         $cost     = 0.0;
         $openedAt = null;
+
+        // Kolam biaya versi Loss-Adjusted Average Cost (metrik strategi, bukan
+        // akuntansi): jual rugi memindahkan kerugiannya ke sisa posisi sehingga
+        // rata-rata naik; jual untung/impas tidak mengubah rata-rata.
+        $adjCost = 0.0;
+
+        // Total rugi dari jual rugi pada posisi yang sedang terbuka
+        $realizedLoss = 0.0;
 
         foreach ($trades as $trade) {
             $type = strtoupper(trim($trade->type));
@@ -55,16 +63,35 @@ class CostBasisService
                     $openedAt = $trade->trade_time ? Carbon::parse($trade->trade_time) : null;
                 }
 
-                $amount += $qty;
-                $cost   += $priceUsdt * $qty;
+                $amount  += $qty;
+                $cost    += $priceUsdt * $qty;
+                $adjCost += $priceUsdt * $qty;
             } elseif (in_array($type, self::OUTFLOW, true)) {
+                $before = $amount;
+                $sold   = min($qty, $before);
+
                 // Rata-rata tidak berubah saat menjual; kolam biaya menyusut sebanding
-                $avg    = $amount > 0 ? $cost / $amount : 0.0;
-                $amount = max(0.0, $amount - $qty);
+                $avg    = $before > 0 ? $cost / $before : 0.0;
+                $amount = max(0.0, $before - $qty);
                 $cost   = $amount * $avg;
+
+                $adjAvg = $before > 0 ? $adjCost / $before : 0.0;
+                $proceeds = $sold * $priceUsdt;
+                if ($type === 'SELL' && $proceeds < $sold * $adjAvg) {
+                    // Jual rugi: sisa modal = modal sebelum jual - hasil jual
+                    $realizedLoss += $sold * $adjAvg - $proceeds;
+                    $adjCost = max(0.0, $adjCost - $proceeds);
+                } else {
+                    // Jual untung/impas atau penarikan: menyusut sebanding
+                    $adjCost = $amount * $adjAvg;
+                }
 
                 if ($amount <= 0.00000001) {
                     $openedAt = null;
+                    $amount   = 0.0;
+                    $cost     = 0.0;
+                    $adjCost  = 0.0;
+                    $realizedLoss = 0.0;
                 }
             }
         }
@@ -73,6 +100,9 @@ class CostBasisService
             'amount'         => $amount,
             'cost_usdt'      => $cost,
             'avg_price_usdt' => $amount > 0 ? $cost / $amount : 0.0,
+            'adjusted_cost_usdt'      => $adjCost,
+            'adjusted_avg_price_usdt' => $amount > 0 ? $adjCost / $amount : 0.0,
+            'realized_loss_usdt'      => $realizedLoss,
             'opened_at'      => $openedAt,
         ];
     }

@@ -221,6 +221,7 @@ class PortfolioController extends Controller
             $basis = $costBasisService->forAsset($assetName, $prices);
 
             $avgBuyPriceUsdt = $basis['avg_price_usdt'];
+            $adjustedAvgUsdt = $basis['adjusted_avg_price_usdt'] ?? 0.0;
 
             // Kas rupiah tidak punya untung/rugi. Setoran IDR dijurnal dengan
             // harga 1, yang bila dibaca sebagai USDT membuat PNL-nya -100%.
@@ -282,6 +283,11 @@ class PortfolioController extends Controller
                 'total' => $totalAmount,
                 'avg_buy_price_usdt' => $avgBuyPriceUsdt,
                 'avg_buy_price_idr' => $avgBuyPriceUsdt * $usdtIdr,
+                // Hanya ditampilkan bila beda dari rata-rata biasa (ada jual rugi)
+                'adjusted_avg_usdt' => ($canBeValued && $adjustedAvgUsdt > 0
+                    && abs($adjustedAvgUsdt - $avgBuyPriceUsdt) > $avgBuyPriceUsdt * 0.0001)
+                    ? $adjustedAvgUsdt : null,
+                'realized_loss_usdt' => $canBeValued ? ($basis['realized_loss_usdt'] ?? 0.0) : 0.0,
                 'current_price_usdt' => $currentPrice,
                 'current_price_idr' => $currentPrice * $usdtIdr,
                 'cost_usdt' => $assetCostUsdt,
