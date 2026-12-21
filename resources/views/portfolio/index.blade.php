@@ -307,6 +307,7 @@
                     <th>Tipe</th>
                     <th class="ka">Jumlah</th>
                     <th class="ka">Harga</th>
+                    <th class="ka" title="Jarak harga sekarang terhadap harga transaksi">Ke Harga Kini</th>
                     <th class="ka">Nilai ($)</th>
                     <th class="ka">P/L Jual</th>
                     <th class="ka">AVG Setelah</th>
@@ -320,7 +321,10 @@
         Hanya transaksi sejak posisi terakhir dibuka. P/L jual dihitung terhadap AVG biasa.
     </div>
 </dialog>
-<script type="application/json" id="dataRiwayat">@json(collect($assets)->filter(fn($a) => !empty($a['history']))->mapWithKeys(fn($a) => [$a['asset'] => $a['history']]))</script>
+<script type="application/json" id="dataRiwayat">@json(collect($assets)->filter(fn($a) => !empty($a['history']))->mapWithKeys(fn($a) => [$a['asset'] => [
+    'harga' => (float) $a['current_price_usdt'],
+    'riwayat' => $a['history'],
+]]))</script>
 @endsection
 
 @section('scripts')
@@ -330,7 +334,7 @@
     #assetTable tr.ada-riwayat:hover > td { background: rgba(var(--tint-rgb), 0.05); }
     #assetTable tr.row-jual-rugi.ada-riwayat:hover > td { background: rgba(245, 158, 11, 0.13); }
     .dialog-riwayat {
-        width: min(960px, 96vw); max-height: 88vh; padding: 1.1rem 1.25rem;
+        width: min(960px, 96vw); max-height: 88vh; padding: 1.1rem 1.25rem; margin: auto;
         border: 1px solid rgba(var(--tint-rgb), 0.12); border-radius: 14px;
         background: var(--bg-surface-solid, #fff); color: var(--text-main);
     }
@@ -340,6 +344,33 @@
     .tabel-riwayat th, .tabel-riwayat td { padding: 0.5rem 0.6rem; white-space: nowrap; }
     .tabel-riwayat .ka { text-align: right; font-family: monospace; }
     .tabel-riwayat tr.jual-rugi > td { background: rgba(245, 158, 11, 0.08); }
+    /* Ponsel: popup menempel di bawah layar, tiap transaksi jadi kartu */
+    @media (max-width: 640px) {
+        .dialog-riwayat {
+            width: 100vw; max-width: 100vw; max-height: 85vh; margin: auto 0 0 0;
+            padding: 0.9rem 0.85rem calc(0.9rem + env(safe-area-inset-bottom));
+            border-radius: 16px 16px 0 0; border-bottom: none;
+        }
+        .dialog-riwayat-head { position: sticky; top: -0.9rem; z-index: 1; background: var(--bg-surface-solid, #fff); padding: 0.9rem 0 0.6rem; margin: -0.9rem 0 0.6rem; }
+        .dialog-riwayat-head h3 { font-size: 1.05rem; }
+        .dialog-riwayat .table-responsive { overflow: visible; }
+        .tabel-riwayat thead { display: none; }
+        .tabel-riwayat, .tabel-riwayat tbody { display: block; }
+        .tabel-riwayat tr {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem 0.9rem;
+            padding: 0.7rem 0.75rem; margin-bottom: 0.6rem;
+            border: 1px solid rgba(var(--tint-rgb), 0.1); border-radius: 10px;
+        }
+        .tabel-riwayat tr.jual-rugi { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.35); }
+        .tabel-riwayat tr.jual-rugi > td { background: none; }
+        .tabel-riwayat td { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0; border: none; white-space: normal; font-size: 0.8rem; }
+        .tabel-riwayat td[data-label]::before { content: attr(data-label); color: var(--text-muted); font-family: system-ui, sans-serif; font-weight: 400; font-size: 0.72rem; white-space: nowrap; }
+        /* Baris pertama kartu: tipe + tanggal kiri, nilai $ kanan */
+        .tabel-riwayat td.r-tipe { order: -3; }
+        .tabel-riwayat td.r-nilai { order: -2; justify-content: flex-end; font-size: 0.9rem; }
+        .tabel-riwayat td.r-nilai::before { display: none; }
+        .tabel-riwayat td.r-tgl { order: -1; grid-column: 1 / -1; color: var(--text-muted); font-size: 0.72rem; margin-bottom: 0.2rem; }
+    }
     .tipe-tx { font-weight: 700; font-size: 0.72rem; padding: 0.1rem 0.4rem; border-radius: 5px; }
     .tipe-tx.masuk { color: #16a34a; background: rgba(22, 163, 74, 0.12); }
     .tipe-tx.keluar { color: #dc2626; background: rgba(220, 38, 38, 0.12); }
@@ -425,8 +456,17 @@
         const qty = v => v.toLocaleString("en-US", { maximumFractionDigits: 8 });
         const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+        // Jarak harga sekarang terhadap harga acuan, dalam persen berwarna
+        const jarak = (acuan, kini) => {
+            if (!(acuan > 0) || !(kini > 0)) return "&mdash;";
+            const p = (kini - acuan) / acuan * 100;
+            return `<span class="${p >= 0 ? "text-success" : "text-danger"}">${p >= 0 ? "+" : ""}${p.toFixed(2)}%</span>`;
+        };
+
         function buka(asset) {
-            const rows = data[asset] || [];
+            const info = data[asset] || { harga: 0, riwayat: [] };
+            const rows = info.riwayat;
+            const kini = info.harga;
             let beli = 0, jual = 0;
             body.innerHTML = rows.map(r => {
                 const masuk = r.type === "BUY" || r.type === "DEPOSIT";
@@ -436,19 +476,26 @@
                     : `<span class="${r.pnl_usdt >= 0 ? "text-success" : "text-danger"}">${r.pnl_usdt >= 0 ? "+" : "-"}${usd(r.pnl_usdt)}</span>`;
                 const adjBeda = Math.abs(r.adj_avg_after - r.avg_after) > r.avg_after * 0.0001;
                 return `<tr class="${r.pnl_usdt !== null && r.pnl_usdt < 0 ? "jual-rugi" : ""}">
-                    <td>${esc(r.time)}</td>
-                    <td><span class="tipe-tx ${masuk ? "masuk" : "keluar"}">${esc(r.type)}</span></td>
-                    <td class="ka">${qty(r.qty)}</td>
-                    <td class="ka">${usd(r.price_usdt)}</td>
-                    <td class="ka" style="font-weight:600">${usd(r.value_usdt)}</td>
-                    <td class="ka">${pnl}</td>
-                    <td class="ka">${r.amount_after > 0 ? usd(r.avg_after) : "&mdash;"}</td>
-                    <td class="ka" style="${adjBeda ? "color: var(--color-warning, #d97706); font-weight:600" : "color: var(--text-muted)"}">${r.amount_after > 0 ? usd(r.adj_avg_after) : "&mdash;"}</td>
+                    <td class="r-tgl">${esc(r.time)}</td>
+                    <td class="r-tipe"><span class="tipe-tx ${masuk ? "masuk" : "keluar"}">${esc(r.type)}</span></td>
+                    <td class="ka" data-label="Jumlah">${qty(r.qty)}</td>
+                    <td class="ka" data-label="Harga">${usd(r.price_usdt)}</td>
+                    <td class="ka" data-label="Ke Harga Kini" style="font-weight:600">${jarak(r.price_usdt, kini)}</td>
+                    <td class="ka r-nilai" data-label="Nilai ($)" style="font-weight:600">$${r.value_usdt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td class="ka" data-label="P/L Jual">${pnl}</td>
+                    <td class="ka" data-label="AVG Setelah">${r.amount_after > 0 ? usd(r.avg_after) : "&mdash;"}</td>
+                    <td class="ka" data-label="Adj AVG" style="${adjBeda ? "color: var(--color-warning, #d97706); font-weight:600" : "color: var(--text-muted)"}">${r.amount_after > 0 ? usd(r.adj_avg_after) : "&mdash;"}</td>
                 </tr>`;
             }).join("");
+
+            const akhir = rows[rows.length - 1];
+            const adjBeda = akhir && Math.abs(akhir.adj_avg_after - akhir.avg_after) > akhir.avg_after * 0.0001;
             document.getElementById("riwayatJudul").textContent = "Riwayat " + asset;
-            document.getElementById("riwayatRingkas").textContent =
-                `${rows.length} transaksi · total beli ${usd(beli)}` + (jual > 0 ? ` · total jual ${usd(jual)}` : "");
+            document.getElementById("riwayatRingkas").innerHTML =
+                `${rows.length} transaksi · total beli ${usd(beli)}` + (jual > 0 ? ` · total jual ${usd(jual)}` : "")
+                + (kini > 0 ? `<br>Harga kini <b>${usd(kini)}</b>`
+                    + (akhir && akhir.amount_after > 0 ? ` · vs AVG ${jarak(akhir.avg_after, kini)}` : "")
+                    + (adjBeda ? ` · vs Adj AVG ${jarak(akhir.adj_avg_after, kini)}` : "") : "");
             dialog.showModal();
         }
 
