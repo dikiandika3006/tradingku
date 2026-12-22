@@ -28,6 +28,13 @@ class CostBasisService
     protected const OUTFLOW = ['SELL', 'WITHDRAW'];
 
     /**
+     * Sisa posisi bernilai di bawah ini (USDT, pada harga transaksi keluar
+     * terakhir) dianggap debu: posisi ditutup & direset. Exchange seperti
+     * Tokocrypto tidak bisa menjual sampai benar-benar nol.
+     */
+    public const BATAS_DEBU_USDT = 1.0;
+
+    /**
      * Hitung modal sisa posisi sebuah aset.
      *
      * @return array{amount: float, cost_usdt: float, avg_price_usdt: float, adjusted_cost_usdt: float, adjusted_avg_price_usdt: float, opened_at: \Carbon\Carbon|null}
@@ -95,7 +102,8 @@ class CostBasisService
 
                 $history[] = $this->historyRow($trade, $type, $qty, $priceUsdt, $pnl, $amount, $cost, $adjCost);
 
-                if ($amount <= 0.00000001) {
+                $sisaDebu = $priceUsdt > 0 && $amount * $priceUsdt < self::BATAS_DEBU_USDT;
+                if ($amount <= 0.00000001 || $sisaDebu) {
                     $openedAt = null;
                     $amount   = 0.0;
                     $cost     = 0.0;
