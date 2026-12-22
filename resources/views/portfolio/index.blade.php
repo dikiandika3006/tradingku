@@ -291,6 +291,7 @@
         </div>
         <button type="button" class="btn btn-secondary btn-sm" data-tutup-riwayat>&times;</button>
     </div>
+    <div id="riwayatKartu" class="riwayat-kartu"></div>
     <div class="table-responsive">
         <table class="custom-table tabel-riwayat">
             <thead>
@@ -405,6 +406,14 @@
     body.porto-super .stats-porto .stat-value .pnl-pct { display: block; font-size: 0.72rem !important; margin-left: 0 !important; }
     body.porto-super .stats-porto .stat-desc { font-size: 0.68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .mode-tabel .btn { padding: 0.35rem 0.85rem; font-size: 0.8rem; }
+    .riwayat-kartu { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem; margin: 0.75rem 0; }
+    .riwayat-kartu .rk { border: 1px solid var(--border-color, rgba(255,255,255,0.08)); border-radius: 8px; padding: 0.5rem 0.7rem; }
+    .riwayat-kartu .rk-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+    .riwayat-kartu .rk-usd { font-family: monospace; font-weight: 700; font-size: 0.95rem; margin-top: 0.15rem; }
+    .riwayat-kartu .rk-rp { font-family: monospace; font-size: 0.75rem; color: var(--text-muted); }
+    .riwayat-kartu .rk.beli { border-left: 3px solid var(--color-success, #16a34a); }
+    .riwayat-kartu .rk.jual { border-left: 3px solid var(--color-danger, #dc2626); }
+    .riwayat-kartu .rk.depo { border-left: 3px solid var(--color-info, #0ea5e9); }
     #assetTable.mode-simple .kol-full { display: none !important; }
     #assetTable:not(.mode-super) .kol-super { display: none !important; }
     #assetTable.mode-super .kol-full,
@@ -453,6 +462,8 @@
             const d = a >= 1000 ? 2 : (a >= 1 ? 4 : 8);
             return "$" + a.toLocaleString("en-US", { minimumFractionDigits: Math.min(d, 2), maximumFractionDigits: d });
         };
+        // Kurs USDT/IDR terkini, untuk melihat base modal dalam rupiah
+        const kurs = {{ (float) ($usdt_idr_rate ?? 0) }};
         const qty = v => v.toLocaleString("en-US", { maximumFractionDigits: 8 });
         const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -491,8 +502,29 @@
             const akhir = rows[rows.length - 1];
             const adjBeda = akhir && Math.abs(akhir.adj_avg_after - akhir.avg_after) > akhir.avg_after * 0.0001;
             document.getElementById("riwayatJudul").textContent = "Riwayat " + asset;
+            const nBeli = rows.filter(r => r.type === "BUY").length;
+            const nJual = rows.filter(r => r.type === "SELL").length;
+            const depo = rows.filter(r => r.type === "DEPOSIT");
+            const nilaiDepo = depo.reduce((s, r) => s + r.value_usdt, 0);
+            const sisa = akhir ? akhir.amount_after : 0;
+            const nilaiKini = sisa * kini;
+            const modal = beli - jual;
+            const rpPolos = v => kurs > 0 ? `≈ Rp ${Math.round(v * kurs).toLocaleString("id-ID")}` : "";
+            const kartu = (kelas, label, v, ekstra = "") =>
+                `<div class="rk ${kelas}"><div class="rk-label">${label}</div>
+                    <div class="rk-usd">${v < 0 ? "-" : ""}${usd(v)}${ekstra}</div>
+                    <div class="rk-rp">${v < 0 ? "-" : ""}${rpPolos(Math.abs(v))}</div></div>`;
+            const pl = nilaiKini - modal;
+            document.getElementById("riwayatKartu").innerHTML =
+                kartu("beli", `Total Beli · ${nBeli}x`, beli)
+                + kartu("jual", `Total Jual · ${nJual}x`, jual)
+                + (depo.length ? kartu("depo", `Deposit · ${depo.length}x`, nilaiDepo) : "")
+                + kartu("", "Modal Bersih (beli − jual)", modal)
+                + (kini > 0 && sisa > 0 ? kartu("", `Nilai Kini · ${qty(sisa)}`, nilaiKini,
+                    modal > 0 ? ` <span class="${pl >= 0 ? "text-success" : "text-danger"}" style="font-size:0.75rem">${pl >= 0 ? "+" : ""}${(pl / modal * 100).toFixed(2)}%</span>` : "") : "");
             document.getElementById("riwayatRingkas").innerHTML =
-                `${rows.length} transaksi · total beli ${usd(beli)}` + (jual > 0 ? ` · total jual ${usd(jual)}` : "")
+                `${rows.length} transaksi`
+                + (kurs > 0 ? ` · kurs USDT Rp ${Math.round(kurs).toLocaleString("id-ID")}` : "")
                 + (kini > 0 ? `<br>Harga kini <b>${usd(kini)}</b>`
                     + (akhir && akhir.amount_after > 0 ? ` · vs AVG ${jarak(akhir.avg_after, kini)}` : "")
                     + (adjBeda ? ` · vs Adj AVG ${jarak(akhir.adj_avg_after, kini)}` : "") : "");
