@@ -220,8 +220,12 @@ class PortfolioController extends Controller
             // harga beli lamanya ke dalam rata-rata posisi yang baru dibuka.
             $basis = $costBasisService->forAsset($assetName, $prices);
 
-            $avgBuyPriceUsdt = $basis['avg_price_usdt'];
+            // Patokan utama = Loss-Adjusted AVG: rugi dari jual rugi ikut dibebankan
+            // ke sisa koin, sehingga modal & PNL di tabel memperlihatkan rugi total
+            // posisi ini. AVG biasa (akuntansi/exchange) tetap ditampilkan sebagai info.
+            $avgBiasaUsdt = $basis['avg_price_usdt'];
             $adjustedAvgUsdt = $basis['adjusted_avg_price_usdt'] ?? 0.0;
+            $avgBuyPriceUsdt = $adjustedAvgUsdt > 0 ? $adjustedAvgUsdt : $avgBiasaUsdt;
 
             // Kas rupiah tidak punya untung/rugi. Setoran IDR dijurnal dengan
             // harga 1, yang bila dibaca sebagai USDT membuat PNL-nya -100%.
@@ -283,10 +287,11 @@ class PortfolioController extends Controller
                 'total' => $totalAmount,
                 'avg_buy_price_usdt' => $avgBuyPriceUsdt,
                 'avg_buy_price_idr' => $avgBuyPriceUsdt * $usdtIdr,
-                // Hanya ditampilkan bila beda dari rata-rata biasa (ada jual rugi)
-                'adjusted_avg_usdt' => ($canBeValued && $adjustedAvgUsdt > 0
-                    && abs($adjustedAvgUsdt - $avgBuyPriceUsdt) > $avgBuyPriceUsdt * 0.0001)
+                // Terisi hanya bila beda dari rata-rata biasa (ada jual rugi)
+                'adjusted_avg_usdt' => ($canBeValued && $adjustedAvgUsdt > 0 && $avgBiasaUsdt > 0
+                    && abs($adjustedAvgUsdt - $avgBiasaUsdt) > $avgBiasaUsdt * 0.0001)
                     ? $adjustedAvgUsdt : null,
+                'avg_biasa_usdt' => $avgBiasaUsdt,
                 'realized_loss_usdt' => $canBeValued ? ($basis['realized_loss_usdt'] ?? 0.0) : 0.0,
                 'history' => $basis['history'] ?? [],
                 'current_price_usdt' => $currentPrice,

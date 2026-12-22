@@ -161,8 +161,8 @@
                                 Rp {{ number_format($asset['avg_buy_price_idr'], 0, ',', '.') }}
                             </div>
                             @if($pernahJualRugi)
-                                <div style="font-size: 0.72rem; color: var(--color-warning, #d97706); margin-top: 0.2rem;" title="Loss-Adjusted AVG: kerugian dari jual rugi dipindahkan ke sisa posisi. Metrik strategi, bukan rata-rata akuntansi.">
-                                    Adj: ${{ number_format($asset['adjusted_avg_usdt'], 4) }}
+                                <div style="font-size: 0.72rem; color: var(--color-warning, #d97706); margin-top: 0.2rem;" title="AVG di atas sudah Loss-Adjusted: rugi dari jual rugi dibebankan ke sisa koin. Ini AVG biasa (akuntansi/exchange).">
+                                    AVG biasa: ${{ number_format($asset['avg_biasa_usdt'], 4) }}
                                 </div>
                             @endif
                         </td>
